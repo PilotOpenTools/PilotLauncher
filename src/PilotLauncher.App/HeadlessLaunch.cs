@@ -29,7 +29,7 @@ public static class HeadlessLaunch
                 services.Cache.DeleteLeftovers(entry.Edition);
                 if (services.Cache.Exists(entry.Edition))
                 {
-                    var clear = ClearCacheQuestion.Ask(null, entry.Edition, entry.Version, services.Cache);
+                    var clear = ClearCacheDialog.Ask(null, entry.Edition, entry.Version, services.Cache);
                     if (clear is null)
                         return 0;
                     if (clear == true)

@@ -60,7 +60,7 @@ public partial class MainWindow : Window
         return dialog.ShowDialog() == true ? dialog.DeleteData : null;
     }
 
-    private bool? AskClearCache(VersionEntry entry) => ClearCacheQuestion.Ask(this, entry.Edition, entry.Version, App.Services.Cache);
+    private bool? AskClearCache(VersionEntry entry) => ClearCacheDialog.Ask(this, entry.Edition, entry.Version, App.Services.Cache);
 
     private bool ConfirmReplaceExtensionFolder(string path) =>
         MessageBox.Show(this,

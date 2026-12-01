@@ -227,6 +227,127 @@ public class StorageAndLaunchTests
     }
 
     [TestMethod]
+    public void LaunchingACopyAsTheCurrentUserNeedsNoAccount()
+    {
+        var dir = TestSupport.NewTempDir();
+        try
+        {
+            var starter = new FakeStarter();
+            var provisioner = new FakeProvisioner();
+            var service = NewLaunchService(provisioner, starter, new CredentialStore(Path.Combine(dir, "credentials.json"), new DpapiProtector()));
+            var stored = Store(new VersionStore(dir), EditionId.Bim, "26.13.0.62219");
+
+            var client = service.LaunchAsCurrentUser(stored);
+
+            Assert.IsFalse(client.Isolated);
+            Assert.AreEqual(1, starter.Started.Count);
+            Assert.AreEqual(stored.ExePath, starter.Started[0].Exe);
+            Assert.AreEqual(Path.GetDirectoryName(stored.ExePath), starter.Started[0].Dir);
+            Assert.IsNull(starter.Started[0].User);
+            Assert.AreEqual(0, provisioner.Calls.Count);
+            client.Process.WaitForExit();
+        }
+        finally
+        {
+            TestSupport.DeleteQuietly(dir);
+        }
+    }
+
+    [TestMethod]
+    public void ClearingTheCacheKeepsSettingsAndExtensions()
+    {
+        var dir = TestSupport.NewTempDir();
+        try
+        {
+            var cache = new PilotCache(dir);
+            var bim = Editions.Get(EditionId.Bim);
+            var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
+            Assert.IsFalse(cache.Exists(bim));
+
+            foreach (var folder in new[] { "Databases", "Storage", "Settings", "Update" })
+            {
+                Directory.CreateDirectory(Path.Combine(product, folder, "sub"));
+                File.WriteAllText(Path.Combine(product, folder, "sub", "file.dat"), folder);
+            }
+
+            // an extension link in Development points into the shared store: it must survive, and so must its target
+            var shared = Path.Combine(dir, "shared-extension");
+            Directory.CreateDirectory(shared);
+            File.WriteAllText(Path.Combine(shared, "ext.ext2.dll"), "ext");
+            Core.Extensions.Junction.Create(Path.Combine(product, "Development", "Ext"), shared);
+            Directory.CreateDirectory(Path.Combine(dir, "ASCON", "Pilot-ICE Enterprise", "Databases", "x"));
+
+            Assert.IsTrue(cache.Exists(bim));
+            cache.Clear(bim);
+
+            Assert.IsFalse(cache.Exists(bim));
+            Assert.IsFalse(Directory.Exists(Path.Combine(product, "Databases")));
+            Assert.IsFalse(Directory.Exists(Path.Combine(product, "Storage")));
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Settings", "sub", "file.dat")));
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Update", "sub", "file.dat")));
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Development", "Ext", "ext.ext2.dll")));
+            Assert.IsTrue(File.Exists(Path.Combine(shared, "ext.ext2.dll")));
+            Assert.AreEqual(0, Directory.EnumerateDirectories(product, "*.cleared-*").Count());
+            Assert.IsTrue(Directory.Exists(Path.Combine(dir, "ASCON", "Pilot-ICE Enterprise", "Databases", "x")), "another edition is not touched");
+        }
+        finally
+        {
+            TestSupport.DeleteQuietly(dir);
+        }
+    }
+
+    [TestMethod]
+    public void ACacheInUseIsLeftWhole()
+    {
+        var dir = TestSupport.NewTempDir();
+        try
+        {
+            var cache = new PilotCache(dir);
+            var bim = Editions.Get(EditionId.Bim);
+            var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
+            Directory.CreateDirectory(Path.Combine(product, "Databases"));
+            File.WriteAllText(Path.Combine(product, "Databases", "db.dat"), "db");
+            Directory.CreateDirectory(Path.Combine(product, "Storage"));
+            var locked = Path.Combine(product, "Storage", "file.dat");
+            File.WriteAllText(locked, "file");
+
+            using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.ThrowsExactly<IOException>(() => cache.Clear(bim));
+
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Databases", "db.dat")), "a folder moved before the failure is put back");
+            Assert.IsTrue(File.Exists(locked));
+            Assert.AreEqual(0, Directory.EnumerateDirectories(product, "*.cleared-*").Count());
+        }
+        finally
+        {
+            TestSupport.DeleteQuietly(dir);
+        }
+    }
+
+    [TestMethod]
+    public void LeftoversOfAnInterruptedClearAreRemoved()
+    {
+        var dir = TestSupport.NewTempDir();
+        try
+        {
+            var cache = new PilotCache(dir);
+            var bim = Editions.Get(EditionId.Bim);
+            var leftover = Path.Combine(dir, "ASCON", "Pilot-BIM", "Storage.cleared-0123456789abcdef");
+            Directory.CreateDirectory(Path.Combine(leftover, "sub"));
+            Directory.CreateDirectory(Path.Combine(dir, "ASCON", "Pilot-BIM", "Settings"));
+
+            cache.DeleteLeftovers(bim);
+
+            Assert.IsFalse(Directory.Exists(leftover));
+            Assert.IsTrue(Directory.Exists(Path.Combine(dir, "ASCON", "Pilot-BIM", "Settings")));
+        }
+        finally
+        {
+            TestSupport.DeleteQuietly(dir);
+        }
+    }
+
+    [TestMethod]
     public void LaunchingTheSystemInstallRunsAsTheCurrentUser()
     {
         var starter = new FakeStarter();

@@ -11,6 +11,8 @@
         </ContextMenu>
         <ContextMenu x:Key="ActionsMenu" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
             <MenuItem Header="Запустить в отдельном профиле" Command="{Binding LaunchIsolatedCommand}" />
+            <MenuItem Header="Запустить в моём профиле (без прав администратора)" Command="{Binding LaunchAsCurrentUserCommand}"
+                      ToolTip="Копия запускается от вашей учётной записи, без отдельного пользователя Windows. Настройки и кэш общие с установленной версией этой редакции: лаунчер спросит, очистить ли кэш." />
             <MenuItem Header="Поставить для отдельного пользователя" Command="{Binding CopyToSeparateUserCommand}" />
             <MenuItem Header="Установить в систему (заменить текущую)..." Command="{Binding InstallToSystemCommand}" />
             <Separator />

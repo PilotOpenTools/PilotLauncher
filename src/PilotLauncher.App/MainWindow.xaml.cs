@@ -27,6 +27,7 @@ public partial class MainWindow : Window
         _viewModel = viewModel;
         DataContext = viewModel;
         viewModel.ConfirmDelete = ConfirmDelete;
+        viewModel.AskClearCache = AskClearCache;
         viewModel.ConfirmTrustRussianRoot = ConfirmTrustRussianRoot;
         viewModel.Extensions.ConfirmReplace = ConfirmReplaceExtensionFolder;
         viewModel.PickFiles = PickFiles;
@@ -58,6 +59,8 @@ public partial class MainWindow : Window
         var dialog = new DeleteDialog(entry) { Owner = this };
         return dialog.ShowDialog() == true ? dialog.DeleteData : null;
     }
+
+    private bool? AskClearCache(VersionEntry entry) => ClearCacheQuestion.Ask(this, entry.Edition, entry.Version, App.Services.Cache);
 
     private bool ConfirmReplaceExtensionFolder(string path) =>
         MessageBox.Show(this,
@@ -147,7 +150,7 @@ public partial class MainWindow : Window
     {
         var settings = App.Services.Settings;
         var oldShared = settings.SharedFolders.ToList();
-        var dialog = new SettingsWindow(settings.StoreRoot, settings.SetupFolder, settings.Prerelease, settings.CheckUpdates, oldShared, _viewModel.CheckForUpdateNowAsync) { Owner = this };
+        var dialog = new SettingsWindow(settings.StoreRoot, settings.SetupFolder, settings.Prerelease, settings.CheckUpdates, settings.RunWithoutAdmin, oldShared, _viewModel.CheckForUpdateNowAsync) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
         try
@@ -181,6 +184,7 @@ public partial class MainWindow : Window
             settings.SetupFolder = dialog.SetupFolder;
             settings.Prerelease = dialog.Prerelease;
             settings.CheckUpdates = dialog.CheckUpdates;
+            settings.RunWithoutAdmin = dialog.RunWithoutAdmin;
             settings.Save(App.Services.Paths.SettingsFile);
             App.Services = AppServices.Create();
             if (sharedProblem is not null)

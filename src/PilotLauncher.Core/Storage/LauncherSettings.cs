@@ -24,6 +24,12 @@ public sealed class LauncherSettings
     /// <summary>At start the launcher asks GitHub whether a newer launcher was released. On unless the user turned it off.</summary>
     public bool CheckUpdates { get; set; } = true;
 
+    /// <summary>
+    /// Copies of the launcher start under the current user instead of a separate Windows user: no administrator rights are
+    /// needed, but settings and cache are shared with the system version (the launcher asks whether to clear the cache).
+    /// </summary>
+    public bool RunWithoutAdmin { get; set; }
+
     /// <summary>Size of the main window when it was last closed (not maximized); null until the first close. See <see cref="WindowSizing"/>.</summary>
     public double? WindowWidth { get; set; }
 

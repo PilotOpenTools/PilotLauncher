@@ -9,7 +9,7 @@ public partial class SettingsWindow : Window
     private readonly Func<Task<UpdateCheckResult>> _checkNow;
 
     /// <param name="checkNow">Asks GitHub for a newer launcher right now (the "Check now" button).</param>
-    public SettingsWindow(string storeRoot, string? setupFolder, bool prerelease, bool checkUpdates, IEnumerable<string> sharedFolders,
+    public SettingsWindow(string storeRoot, string? setupFolder, bool prerelease, bool checkUpdates, bool runWithoutAdmin, IEnumerable<string> sharedFolders,
         Func<Task<UpdateCheckResult>> checkNow)
     {
         InitializeComponent();
@@ -21,6 +21,7 @@ public partial class SettingsWindow : Window
         SetupBox.Text = setupFolder ?? "";
         PrereleaseBox.IsChecked = prerelease;
         CheckUpdatesBox.IsChecked = checkUpdates;
+        RunWithoutAdminBox.IsChecked = runWithoutAdmin;
         foreach (var folder in sharedFolders)
             SharedList.Items.Add(folder);
         UpdateSharedHint();
@@ -127,6 +128,8 @@ public partial class SettingsWindow : Window
     public bool Prerelease => PrereleaseBox.IsChecked == true;
 
     public bool CheckUpdates => CheckUpdatesBox.IsChecked == true;
+
+    public bool RunWithoutAdmin => RunWithoutAdminBox.IsChecked == true;
 
     /// <summary>Null when the field is empty: no installer folder.</summary>
     public string? SetupFolder { get; private set; }

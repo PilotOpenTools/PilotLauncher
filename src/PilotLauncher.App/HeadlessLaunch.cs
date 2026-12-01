@@ -19,9 +19,29 @@ public static class HeadlessLaunch
                         ?? throw new InvalidOperationException(
                             $"{Editions.Get(editionId).DisplayName} {version} is not installed any more. Open Pilot Launcher to download it again.");
 
-            var client = entry.System is { } system
-                ? services.Launch.LaunchSystem(system)
-                : services.Launch.LaunchIsolatedAsync(entry.Stored!, CancellationToken.None).GetAwaiter().GetResult();
+            Core.Launch.RunningClient client;
+            if (entry.System is { } system)
+            {
+                client = services.Launch.LaunchSystem(system);
+            }
+            else if (services.Settings.RunWithoutAdmin)
+            {
+                services.Cache.DeleteLeftovers(entry.Edition);
+                if (services.Cache.Exists(entry.Edition))
+                {
+                    var clear = ClearCacheQuestion.Ask(null, entry.Edition, entry.Version, services.Cache);
+                    if (clear is null)
+                        return 0;
+                    if (clear == true)
+                        services.Cache.Clear(entry.Edition);
+                }
+
+                client = services.Launch.LaunchAsCurrentUser(entry.Stored!);
+            }
+            else
+            {
+                client = services.Launch.LaunchIsolatedAsync(entry.Stored!, CancellationToken.None).GetAwaiter().GetResult();
+            }
 
             // stay alive while the client runs: the title label is kept up to date by this process
             client.Process.WaitForExit();

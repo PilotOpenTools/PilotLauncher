@@ -721,7 +721,6 @@ public sealed class MainViewModel : ObservableObject
         if (asCurrentUser)
         {
             // asked before a download: a cancel then costs nothing
-            services.Cache.DeleteLeftovers(entry.Edition);
             if (services.Cache.Exists(entry.Edition))
             {
                 if (AskClearCache?.Invoke(entry) is not { } answer)
@@ -752,13 +751,16 @@ public sealed class MainViewModel : ObservableObject
             {
                 if (clearCache)
                 {
+                    // only renamed here: Pilot starts with an empty cache at once, the old files are deleted below
                     ShowProgress(new InstallProgress(InstallStage.Preparing, null), "Очистка кэша Pilot...");
-                    await Task.Run(() => services.Cache.Clear(entry.Edition));
+                    await Task.Run(() => services.Cache.MoveAside(entry.Edition));
                     services.Log.Info($"Cleared the Pilot cache of {entry.Edition.DisplayName} before starting {entry.Version} as the current user.");
                 }
 
                 Register(services.Launch.LaunchAsCurrentUser(stored));
             });
+            // also what an earlier clear left behind; errors are only logged
+            _ = services.Cache.DeleteMovedAsync(entry.Edition, services.Log);
             Status = $"Запущено в вашем профиле: {entry.Edition.DisplayName} {entry.Version}" + (clearCache ? ", кэш очищен" : "");
             return;
         }

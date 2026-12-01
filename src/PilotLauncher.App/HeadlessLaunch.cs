@@ -20,23 +20,24 @@ public static class HeadlessLaunch
                             $"{Editions.Get(editionId).DisplayName} {version} is not installed any more. Open Pilot Launcher to download it again.");
 
             Core.Launch.RunningClient client;
+            Task? deleteOldCache = null;
             if (entry.System is { } system)
             {
                 client = services.Launch.LaunchSystem(system);
             }
             else if (services.Settings.RunWithoutAdmin)
             {
-                services.Cache.DeleteLeftovers(entry.Edition);
                 if (services.Cache.Exists(entry.Edition))
                 {
                     var clear = ClearCacheDialog.Ask(null, entry.Edition, entry.Version, services.Cache);
                     if (clear is null)
                         return 0;
                     if (clear == true)
-                        services.Cache.Clear(entry.Edition);
+                        services.Cache.MoveAside(entry.Edition);
                 }
 
                 client = services.Launch.LaunchAsCurrentUser(entry.Stored!);
+                deleteOldCache = services.Cache.DeleteMovedAsync(entry.Edition, services.Log);
             }
             else
             {
@@ -45,6 +46,8 @@ public static class HeadlessLaunch
 
             // stay alive while the client runs: the title label is kept up to date by this process
             client.Process.WaitForExit();
+            // the old cache may take longer to delete than the client ran; what is left is deleted at the next start
+            deleteOldCache?.Wait(TimeSpan.FromMinutes(1));
             return 0;
         }
         catch (Exception ex)

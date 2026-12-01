@@ -278,7 +278,7 @@ public class StorageAndLaunchTests
             Directory.CreateDirectory(Path.Combine(dir, "ASCON", "Pilot-ICE Enterprise", "Databases", "x"));
 
             Assert.IsTrue(cache.Exists(bim));
-            cache.Clear(bim);
+            cache.Clear(bim, NullLog.Instance);
 
             Assert.IsFalse(cache.Exists(bim));
             Assert.IsFalse(Directory.Exists(Path.Combine(product, "Databases")));
@@ -312,7 +312,7 @@ public class StorageAndLaunchTests
             File.WriteAllText(locked, "file");
 
             using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
-                Assert.ThrowsExactly<IOException>(() => cache.Clear(bim));
+                Assert.ThrowsExactly<IOException>(() => cache.MoveAside(bim));
 
             Assert.IsTrue(File.Exists(Path.Combine(product, "Databases", "db.dat")), "a folder moved before the failure is put back");
             Assert.IsTrue(File.Exists(locked));
@@ -325,21 +325,32 @@ public class StorageAndLaunchTests
     }
 
     [TestMethod]
-    public void LeftoversOfAnInterruptedClearAreRemoved()
+    public async Task MovingTheCacheAsideEmptiesItAtOnceAndTheOldFilesGoLater()
     {
         var dir = TestSupport.NewTempDir();
         try
         {
             var cache = new PilotCache(dir);
             var bim = Editions.Get(EditionId.Bim);
-            var leftover = Path.Combine(dir, "ASCON", "Pilot-BIM", "Storage.cleared-0123456789abcdef");
+            var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
+            Directory.CreateDirectory(Path.Combine(product, "Storage", "sub"));
+            File.WriteAllText(Path.Combine(product, "Storage", "sub", "file.dat"), "file");
+            Directory.CreateDirectory(Path.Combine(product, "Settings"));
+            // left by a launcher closed before it finished deleting
+            var leftover = Path.Combine(product, "Databases.cleared-0123456789abcdef");
             Directory.CreateDirectory(Path.Combine(leftover, "sub"));
-            Directory.CreateDirectory(Path.Combine(dir, "ASCON", "Pilot-BIM", "Settings"));
 
-            cache.DeleteLeftovers(bim);
+            var moved = cache.MoveAside(bim);
 
+            Assert.IsFalse(cache.Exists(bim), "Pilot starts with an empty cache before anything is deleted");
+            Assert.AreEqual(1, moved.Count);
+            Assert.IsTrue(File.Exists(Path.Combine(moved[0], "sub", "file.dat")));
+
+            await cache.DeleteMovedAsync(bim, NullLog.Instance);
+
+            Assert.IsFalse(Directory.Exists(moved[0]));
             Assert.IsFalse(Directory.Exists(leftover));
-            Assert.IsTrue(Directory.Exists(Path.Combine(dir, "ASCON", "Pilot-BIM", "Settings")));
+            Assert.IsTrue(Directory.Exists(Path.Combine(product, "Settings")));
         }
         finally
         {

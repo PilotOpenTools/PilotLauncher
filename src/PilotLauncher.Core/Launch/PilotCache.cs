@@ -1,5 +1,6 @@
 using PilotLauncher.Core.Catalog;
 using PilotLauncher.Core.Extensions;
+using PilotLauncher.Core.Logging;
 
 namespace PilotLauncher.Core.Launch;
 
@@ -28,18 +29,21 @@ public sealed class PilotCache
         Folders(edition).Any(f => Directory.Exists(f) && Directory.EnumerateFileSystemEntries(f).Any());
 
     /// <summary>
-    /// Deletes the cache of the edition. Each folder is first renamed: Windows refuses that while Pilot keeps a file inside open,
-    /// so a running client leaves the cache whole instead of half deleted, and the error says to close it.
+    /// Clears the cache of the edition at once: the folders are only renamed to <c>&lt;папка&gt;.cleared-&lt;guid&gt;</c>, so Pilot
+    /// can start right away with an empty cache; <see cref="DeleteMovedAsync"/> removes them afterwards (a large <c>Storage</c>
+    /// holds tens of thousands of files and takes minutes to delete). Windows refuses the rename while Pilot keeps a file inside
+    /// open, so a running client leaves the cache whole instead of half moved, and the error says to close it.
     /// </summary>
+    /// <returns>The folders moved aside.</returns>
     /// <exception cref="IOException">Pilot of this edition is running (or another program holds the cache).</exception>
-    public void Clear(Edition edition)
+    public IReadOnlyList<string> MoveAside(Edition edition)
     {
         var parked = new List<string>();
         try
         {
             foreach (var folder in Folders(edition).Where(Directory.Exists))
             {
-                var target = $"{folder}.cleared-{Guid.NewGuid():N}";
+                var target = $"{folder}{MovedMarker}{Guid.NewGuid():N}";
                 Directory.Move(folder, target);
                 parked.Add(target);
             }
@@ -48,31 +52,49 @@ public sealed class PilotCache
         {
             // put back what was already moved: the cache stays as Pilot left it
             foreach (var target in parked)
-                Directory.Move(target, target[..target.LastIndexOf(".cleared-", StringComparison.Ordinal)]);
+                Directory.Move(target, target[..target.LastIndexOf(MovedMarker, StringComparison.Ordinal)]);
             throw new IOException(
                 $"Кэш {edition.DisplayName} занят: закройте Pilot-{edition.DisplayName} (все версии этой редакции, запущенные в вашем профиле) и повторите.", ex);
         }
 
-        foreach (var target in parked)
-            Junction.DeleteTree(target);
+        return parked;
     }
 
-    /// <summary>Leftovers of a clear that was interrupted after the rename (e.g. the launcher was closed); removed quietly.</summary>
-    public void DeleteLeftovers(Edition edition)
+    /// <summary>
+    /// Deletes in the background every folder of the edition moved aside by <see cref="MoveAside"/>, also those left by an earlier
+    /// launcher that was closed before it finished. A folder that cannot be deleted now is only logged and tried again next time.
+    /// </summary>
+    public Task DeleteMovedAsync(Edition edition, ILauncherLog log) => Task.Run(() =>
     {
-        var product = ProductFolder(edition);
-        if (!Directory.Exists(product))
-            return;
-        foreach (var leftover in Directory.EnumerateDirectories(product, "*.cleared-*"))
+        lock (DeleteLock)
         {
-            try
+            var product = ProductFolder(edition);
+            if (!Directory.Exists(product))
+                return;
+            foreach (var moved in Directory.EnumerateDirectories(product, $"*{MovedMarker}*").ToList())
             {
-                Junction.DeleteTree(leftover);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // tried again next time
+                try
+                {
+                    Junction.DeleteTree(moved);
+                    log.Info($"Deleted the old Pilot cache {moved}.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    log.Warn($"Could not delete the old Pilot cache {moved} yet: {ex.Message}");
+                }
             }
         }
+    });
+
+    /// <summary>Moves the cache aside and waits until it is deleted.</summary>
+    public void Clear(Edition edition, ILauncherLog log)
+    {
+        MoveAside(edition);
+        DeleteMovedAsync(edition, log).GetAwaiter().GetResult();
     }
+
+    private const string MovedMarker = ".cleared-";
+
+    // two launches in a row must not delete the same folder at the same time
+    private static readonly object DeleteLock = new();
 }

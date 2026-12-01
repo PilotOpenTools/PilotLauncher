@@ -275,6 +275,8 @@ public class StorageAndLaunchTests
             var bim = Editions.Get(EditionId.Bim);
             var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
             Assert.IsFalse(cache.Exists(bim));
+            Assert.AreEqual(0, cache.MoveAside(bim).Count);
+            Assert.IsFalse(Directory.Exists(product), "nothing is created when there is nothing to clear");
 
             foreach (var folder in new[] { "Databases", "Storage", "Settings", "Update" })
             {
@@ -328,7 +330,7 @@ public class StorageAndLaunchTests
 
             Assert.IsTrue(File.Exists(Path.Combine(product, "Databases", "db.dat")), "a folder moved before the failure is put back");
             Assert.IsTrue(File.Exists(locked));
-            Assert.AreEqual(0, Directory.EnumerateDirectories(product, "*.cleared-*").Count());
+            Assert.AreEqual(2, Directory.EnumerateDirectories(product).Count(), "nothing is left aside");
         }
         finally
         {
@@ -398,7 +400,40 @@ public class StorageAndLaunchTests
     }
 
     [TestMethod]
-    public async Task AFolderLeftByAFailedClearIsRestoredNotDeleted()
+    public async Task AClearThatCannotBeFinishedFailsAndLeavesTheCacheWhole()
+    {
+        var dir = TestSupport.NewTempDir();
+        try
+        {
+            // the rename that allows the deletion is refused, e.g. an antivirus opened a file right after the folders moved
+            var cache = new PilotCache(dir, new NoClients(), (from, to) =>
+            {
+                if (to.Contains(".cleared-"))
+                    throw new IOException("busy");
+                Directory.Move(from, to);
+            });
+            var bim = Editions.Get(EditionId.Bim);
+            var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
+            Directory.CreateDirectory(Path.Combine(product, "Databases"));
+            File.WriteAllText(Path.Combine(product, "Databases", "db.dat"), "db");
+            Directory.CreateDirectory(Path.Combine(product, "Storage"));
+            File.WriteAllText(Path.Combine(product, "Storage", "file.dat"), "file");
+
+            Assert.ThrowsExactly<IOException>(() => cache.MoveAside(bim));
+            await cache.DeleteMovedAsync(bim, NullLog.Instance);
+
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Databases", "db.dat")));
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Storage", "file.dat")));
+            Assert.AreEqual(2, Directory.EnumerateDirectories(product).Count(), "nothing is left aside");
+        }
+        finally
+        {
+            TestSupport.DeleteQuietly(dir);
+        }
+    }
+
+    [TestMethod]
+    public async Task TheDeletionAfterAStartNeverPutsAFolderIntoTheCache()
     {
         var dir = TestSupport.NewTempDir();
         try
@@ -406,20 +441,62 @@ public class StorageAndLaunchTests
             var cache = new PilotCache(dir, new NoClients());
             var bim = Editions.Get(EditionId.Bim);
             var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
-            // Databases could not be put back; Storage could not be either, and Pilot has since made a new Storage
-            var databases = Path.Combine(product, "Databases.clearing-0123456789abcdef");
-            var storage = Path.Combine(product, "Storage.clearing-fedcba9876543210");
-            Directory.CreateDirectory(databases);
-            File.WriteAllText(Path.Combine(databases, "db.dat"), "db");
-            Directory.CreateDirectory(storage);
-            File.WriteAllText(Path.Combine(storage, "file.dat"), "file");
-            Directory.CreateDirectory(Path.Combine(product, "Storage"));
+            var left = Path.Combine(product, "Cache.clearing-0123456789abcdef", "Databases", "db.dat");
+            Directory.CreateDirectory(Path.GetDirectoryName(left)!);
+            File.WriteAllText(left, "db");
 
+            // runs right after Pilot was started: a folder moved back now would swap the cache under it
             await cache.DeleteMovedAsync(bim, NullLog.Instance);
 
-            Assert.IsTrue(File.Exists(Path.Combine(product, "Databases", "db.dat")), "restored under its name");
-            Assert.IsFalse(Directory.Exists(databases));
-            Assert.IsTrue(File.Exists(Path.Combine(storage, "file.dat")), "kept, not deleted, when the name is taken");
+            Assert.IsTrue(File.Exists(left), "neither deleted nor moved");
+            Assert.AreEqual(1, Directory.EnumerateDirectories(product).Count());
+        }
+        finally
+        {
+            TestSupport.DeleteQuietly(dir);
+        }
+    }
+
+    [TestMethod]
+    public async Task WhatCouldNotBePutBackIsNeverDeletedAndNeverReturnsAfterALaterClear()
+    {
+        var dir = TestSupport.NewTempDir();
+        try
+        {
+            // the clear fails at its last rename, and then Storage cannot go back either
+            var storageStuck = true;
+            var cache = new PilotCache(dir, new NoClients(), (from, to) =>
+            {
+                var allowDeletion = to.Contains(".cleared-");
+                var putStorageBack = from.Contains(".clearing-") && Path.GetFileName(to) == "Storage";
+                if (allowDeletion || (putStorageBack && storageStuck))
+                    throw new IOException("busy");
+                Directory.Move(from, to);
+            });
+            var bim = Editions.Get(EditionId.Bim);
+            var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
+            Directory.CreateDirectory(Path.Combine(product, "Databases"));
+            File.WriteAllText(Path.Combine(product, "Databases", "db.dat"), "db");
+            Directory.CreateDirectory(Path.Combine(product, "Storage"));
+            File.WriteAllText(Path.Combine(product, "Storage", "file.dat"), "file");
+
+            var error = Assert.ThrowsExactly<IOException>(() => cache.MoveAside(bim));
+            await cache.DeleteMovedAsync(bim, NullLog.Instance);
+
+            var left = Directory.GetDirectories(product, "*.clearing-*").Single();
+            StringAssert.Contains(error.Message, left);
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Databases", "db.dat")), "the other folder went back");
+            Assert.IsTrue(File.Exists(Path.Combine(left, "Storage", "file.dat")), "never deleted");
+
+            // Pilot has since made a new Storage, and the next clear succeeds
+            var succeeding = new PilotCache(dir, new NoClients());
+            Directory.CreateDirectory(Path.Combine(product, "Storage"));
+            File.WriteAllText(Path.Combine(product, "Storage", "new.dat"), "new");
+            succeeding.Clear(bim, NullLog.Instance);
+
+            Assert.IsTrue(File.Exists(Path.Combine(left, "Storage", "file.dat")), "still never deleted");
+            Assert.IsFalse(succeeding.Exists(bim), "and not moved back: the clear stays done");
+            Assert.AreEqual(1, Directory.EnumerateDirectories(product).Count(), "only the leftover remains");
         }
         finally
         {

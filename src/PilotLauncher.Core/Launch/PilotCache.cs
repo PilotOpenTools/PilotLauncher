@@ -18,13 +18,16 @@ public sealed class PilotCache
 
     private readonly string _localAppData;
     private readonly IClientProcesses _clients;
+    private readonly Action<string, string> _move;
 
     /// <param name="localAppData"><c>%LOCALAPPDATA%</c> of the user whose cache it is.</param>
     /// <param name="clients">Running clients: the cache is not cleared while any client of the edition runs.</param>
-    public PilotCache(string localAppData, IClientProcesses clients)
+    /// <param name="move">Renames a folder: <see cref="Directory.Move"/> unless a test makes a rename fail.</param>
+    public PilotCache(string localAppData, IClientProcesses clients, Action<string, string>? move = null)
     {
         _localAppData = localAppData;
         _clients = clients;
+        _move = move ?? Directory.Move;
     }
 
     public string ProductFolder(Edition edition) => Path.Combine(_localAppData, "ASCON", edition.RegistryName);
@@ -44,75 +47,88 @@ public sealed class PilotCache
     /// not have to keep a file of its cache open all the time, so the refused rename of a busy folder is only the second guard.
     /// </para>
     /// <para>
-    /// Two steps: every folder is first renamed to <c>&lt;папка&gt;.clearing-&lt;guid&gt;</c>, and only when all of them moved, to
-    /// <c>.cleared-</c>. Only <c>.cleared-</c> folders are ever deleted, so a folder that could not be put back after a failure
-    /// stays <c>.clearing-</c> and is restored later (<see cref="DeleteMovedAsync"/>), never deleted without the user's yes.
+    /// The folders are gathered in <c>Cache.clearing-&lt;guid&gt;</c>, and one rename of it to <c>Cache.cleared-&lt;guid&gt;</c>
+    /// then allows the deletion of all of them or of none. Only <c>.cleared-</c> is ever deleted. When anything fails, the folders
+    /// go back and the call throws. What cannot go back (or a clear cut short by closing the launcher) stays in <c>.clearing-</c>
+    /// for good: moving it into the cache later could swap the cache under a starting Pilot or undo the next clear.
     /// </para>
     /// </summary>
     /// <returns>The folders moved aside.</returns>
-    /// <exception cref="IOException">Pilot of this edition is running (or another program holds the cache).</exception>
+    /// <exception cref="IOException">Pilot of this edition is running, or the cache could not be moved aside.</exception>
     public IReadOnlyList<string> MoveAside(Edition edition)
     {
         if (_clients.IsRunning(edition))
             throw new IOException(Busy(edition));
 
-        var moving = new List<(string Folder, string Target)>();
+        var folders = Folders(edition).Where(Directory.Exists).ToList();
+        if (folders.Count == 0)
+            return [];
+
+        var id = Guid.NewGuid().ToString("N");
+        var clearing = Path.Combine(ProductFolder(edition), $"Cache{MovingMarker}{id}");
+        var cleared = Path.Combine(ProductFolder(edition), $"Cache{MovedMarker}{id}");
         try
         {
-            foreach (var folder in Folders(edition).Where(Directory.Exists))
-            {
-                var target = $"{folder}{MovingMarker}{Guid.NewGuid():N}";
-                Directory.Move(folder, target);
-                moving.Add((folder, target));
-            }
+            Directory.CreateDirectory(clearing);
+            foreach (var folder in folders)
+                _move(folder, Path.Combine(clearing, Path.GetFileName(folder)));
+            _move(clearing, cleared);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // put back what was already moved: the cache stays as Pilot left it
-            foreach (var (folder, target) in moving)
-                TryRestore(target, folder);
-            throw new IOException(Busy(edition), ex);
+            throw new IOException(PutBack(edition, clearing)
+                ? Busy(edition)
+                : $"Не удалось очистить кэш Pilot-{edition.DisplayName}, и вернуть на место всё перенесённое тоже не получилось. " +
+                  $"Остаток лежит в {clearing}: лаунчер его не удаляет и сам обратно не переносит. " +
+                  "Если эти данные нужны, закройте Pilot и верните папки оттуда вручную.", ex);
         }
 
-        var parked = new List<string>();
-        foreach (var (folder, target) in moving)
-        {
-            var cleared = $"{folder}{MovedMarker}{Guid.NewGuid():N}";
-            try
-            {
-                Directory.Move(target, cleared);
-                parked.Add(cleared);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // the cache is cleared all the same (the folder is no longer where Pilot looks); it is just not deleted
-                parked.Add(target);
-            }
-        }
-
-        return parked;
+        return folders.Select(f => Path.Combine(cleared, Path.GetFileName(f))).ToList();
     }
 
     private static string Busy(Edition edition) =>
-        $"Pilot-{edition.DisplayName} запущен: закройте все его окна (и версии этой редакции в отдельных профилях) и повторите. Кэш не тронут.";
+        $"Pilot-{edition.DisplayName} запущен или другая программа держит файлы кэша: закройте все окна Pilot " +
+        "(и версий этой редакции в отдельных профилях) и повторите. Кэш не тронут.";
 
-    private static void TryRestore(string moved, string folder)
+    /// <summary>True when everything went back and the emptied folder is gone.</summary>
+    private bool PutBack(Edition edition, string clearing)
     {
+        if (!Directory.Exists(clearing))
+            return true;
+        var complete = true;
+        foreach (var folder in Folders(edition))
+        {
+            var parked = Path.Combine(clearing, Path.GetFileName(folder));
+            if (!Directory.Exists(parked))
+                continue;
+            try
+            {
+                // refused when the folder is busy, or when Pilot has made a new one under this name
+                _move(parked, folder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                complete = false;
+            }
+        }
+
         try
         {
-            if (!Directory.Exists(folder))
-                Directory.Move(moved, folder);
+            // not recursive: Windows refuses while anything is still inside, so nothing can be lost here
+            Directory.Delete(clearing);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // left as .clearing-: restored by DeleteMovedAsync, never deleted
+            complete = false;
         }
+
+        return complete;
     }
 
     /// <summary>
     /// Deletes in the background the folders of the edition that a clear moved aside (<c>.cleared-</c>), also those left by an
-    /// earlier launcher that was closed before it finished. A <c>.clearing-</c> folder (a clear that failed and could not be put
-    /// back) is restored under its name when that name is free, and otherwise kept. Failures are only logged.
+    /// earlier launcher that was closed before it finished. Nothing else is deleted or moved; a <c>.clearing-</c> folder is only
+    /// reported in the log. Failures are only logged.
     /// </summary>
     public Task DeleteMovedAsync(Edition edition, ILauncherLog log) => Task.Run(() =>
     {
@@ -121,16 +137,8 @@ public sealed class PilotCache
             var product = ProductFolder(edition);
             if (!Directory.Exists(product))
                 return;
-            foreach (var moving in Directory.EnumerateDirectories(product, $"*{MovingMarker}*").ToList())
-            {
-                var folder = moving[..moving.LastIndexOf(MovingMarker, StringComparison.Ordinal)];
-                TryRestore(moving, folder);
-                if (Directory.Exists(moving))
-                    log.Warn($"Pilot cache {moving} was moved by a failed clear and is kept: {folder} exists again. Nothing is deleted.");
-                else
-                    log.Info($"Restored the Pilot cache {folder} after a failed clear.");
-            }
-
+            foreach (var left in Directory.EnumerateDirectories(product, $"*{MovingMarker}*"))
+                log.Warn($"An unfinished clear left {left}. It is neither deleted nor moved back.");
             foreach (var moved in Directory.EnumerateDirectories(product, $"*{MovedMarker}*").ToList())
             {
                 try

@@ -7,7 +7,7 @@
         <TextBlock x:Name="Question" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock x:Name="Explanation" Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.8" />
         <TextBlock Margin="0,12,0,0" TextWrapping="Wrap"
-                   Text="Очистка удаляет только локальную копию данных баз и файлов, Pilot загрузит её с сервера заново. Настройки, подключения, логины и расширения остаются." />
+                   Text="Очистка удаляет только локальную копию данных баз и файлов, Pilot должен загрузить её с сервера заново. Настройки, подключения, логины и расширения остаются." />
         <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.65" FontSize="12"
                    Text="Изменения, ещё не отправленные на сервер, при очистке теряются. Pilot этой редакции должен быть закрыт." />
         <TextBlock Text="Папки кэша" Margin="0,12,0,0" Opacity="0.65" FontSize="12" />

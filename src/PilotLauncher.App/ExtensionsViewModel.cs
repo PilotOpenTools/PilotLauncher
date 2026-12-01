@@ -118,6 +118,10 @@ public sealed class ExtensionsViewModel : ObservableObject
             Header = $"Расширения: {target.Label}";
             var problems = statuses.Where(s => s.Error is not null).Select(s => $"{s.Source.DisplayName}: {s.Error}").ToList();
             var notes = new List<string>();
+            // a copy that the main button starts in the user's own profile reads that profile's Development, not this one
+            if (entry is { System: null } && services.Settings.RunWithoutAdmin)
+                notes.Add("Включён запуск без прав администратора: эта версия запускается в вашем профиле, и расширения отсюда в ней не загрузятся. " +
+                          "Они работают только при запуске в отдельном профиле (меню версии), а первая установка попросит права администратора.");
             if (problems.Count > 0)
                 notes.Add("Не удалось проверить обновления на GitHub (показаны сохранённые данные): " + string.Join("; ", problems));
             if (services.Extensions.NeedsLink(target))

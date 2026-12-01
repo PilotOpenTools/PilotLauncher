@@ -68,6 +68,18 @@ public class StorageAndLaunchTests
 
     private const string OwnerSid = "S-1-5-21-244962767-1130647507-1218246496-1003";
 
+    private sealed class NoClients : IClientProcesses
+    {
+        public bool Running { get; set; }
+        public List<EditionId> Asked { get; } = [];
+
+        public bool IsRunning(Edition edition)
+        {
+            Asked.Add(edition.Id);
+            return Running;
+        }
+    }
+
     private sealed class FakeStarter : IClientProcessStarter
     {
         public List<(string Exe, string Dir, string? User, string? Password)> Started { get; } = [];
@@ -259,7 +271,7 @@ public class StorageAndLaunchTests
         var dir = TestSupport.NewTempDir();
         try
         {
-            var cache = new PilotCache(dir);
+            var cache = new PilotCache(dir, new NoClients());
             var bim = Editions.Get(EditionId.Bim);
             var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
             Assert.IsFalse(cache.Exists(bim));
@@ -302,7 +314,7 @@ public class StorageAndLaunchTests
         var dir = TestSupport.NewTempDir();
         try
         {
-            var cache = new PilotCache(dir);
+            var cache = new PilotCache(dir, new NoClients());
             var bim = Editions.Get(EditionId.Bim);
             var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
             Directory.CreateDirectory(Path.Combine(product, "Databases"));
@@ -330,7 +342,7 @@ public class StorageAndLaunchTests
         var dir = TestSupport.NewTempDir();
         try
         {
-            var cache = new PilotCache(dir);
+            var cache = new PilotCache(dir, new NoClients());
             var bim = Editions.Get(EditionId.Bim);
             var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
             Directory.CreateDirectory(Path.Combine(product, "Storage", "sub"));
@@ -351,6 +363,63 @@ public class StorageAndLaunchTests
             Assert.IsFalse(Directory.Exists(moved[0]));
             Assert.IsFalse(Directory.Exists(leftover));
             Assert.IsTrue(Directory.Exists(Path.Combine(product, "Settings")));
+        }
+        finally
+        {
+            TestSupport.DeleteQuietly(dir);
+        }
+    }
+
+    [TestMethod]
+    public void ACacheIsNotClearedWhileAClientOfTheEditionRuns()
+    {
+        var dir = TestSupport.NewTempDir();
+        try
+        {
+            var clients = new NoClients { Running = true };
+            var cache = new PilotCache(dir, clients);
+            var bim = Editions.Get(EditionId.Bim);
+            var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
+            Directory.CreateDirectory(Path.Combine(product, "Storage"));
+            File.WriteAllText(Path.Combine(product, "Storage", "file.dat"), "file");
+
+            // no file of the cache is open: only the process check stops it
+            var error = Assert.ThrowsExactly<IOException>(() => cache.MoveAside(bim));
+
+            StringAssert.Contains(error.Message, "Pilot-BIM запущен");
+            CollectionAssert.AreEqual(new[] { EditionId.Bim }, clients.Asked);
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Storage", "file.dat")));
+            Assert.AreEqual(1, Directory.EnumerateDirectories(product).Count());
+        }
+        finally
+        {
+            TestSupport.DeleteQuietly(dir);
+        }
+    }
+
+    [TestMethod]
+    public async Task AFolderLeftByAFailedClearIsRestoredNotDeleted()
+    {
+        var dir = TestSupport.NewTempDir();
+        try
+        {
+            var cache = new PilotCache(dir, new NoClients());
+            var bim = Editions.Get(EditionId.Bim);
+            var product = Path.Combine(dir, "ASCON", "Pilot-BIM");
+            // Databases could not be put back; Storage could not be either, and Pilot has since made a new Storage
+            var databases = Path.Combine(product, "Databases.clearing-0123456789abcdef");
+            var storage = Path.Combine(product, "Storage.clearing-fedcba9876543210");
+            Directory.CreateDirectory(databases);
+            File.WriteAllText(Path.Combine(databases, "db.dat"), "db");
+            Directory.CreateDirectory(storage);
+            File.WriteAllText(Path.Combine(storage, "file.dat"), "file");
+            Directory.CreateDirectory(Path.Combine(product, "Storage"));
+
+            await cache.DeleteMovedAsync(bim, NullLog.Instance);
+
+            Assert.IsTrue(File.Exists(Path.Combine(product, "Databases", "db.dat")), "restored under its name");
+            Assert.IsFalse(Directory.Exists(databases));
+            Assert.IsTrue(File.Exists(Path.Combine(storage, "file.dat")), "kept, not deleted, when the name is taken");
         }
         finally
         {

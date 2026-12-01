@@ -27,9 +27,9 @@ public partial class ClearCacheDialog : Window
     /// <returns>True: clear the cache; false: start with it as it is; null: do not start.</returns>
     public static bool? Ask(Window? owner, Edition edition, Version version, PilotCache cache)
     {
-        // the shortcut mode (--launch) has no running App: create one so the dialog gets the app's theme
+        // the shortcut mode (--launch) has no running App: create one only for the theme, without the main window and tray
         if (Application.Current is null)
-            new App().InitializeComponent();
+            new App { DialogsOnly = true }.InitializeComponent();
         var dialog = new ClearCacheDialog(edition, version, cache);
         if (owner is not null)
             dialog.Owner = owner;

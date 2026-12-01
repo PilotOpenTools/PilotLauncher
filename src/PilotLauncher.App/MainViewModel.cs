@@ -119,8 +119,9 @@ public sealed class MainViewModel : ObservableObject
     public MainViewModel(Func<AppServices> services)
     {
         _services = services;
-        LaunchCommand = new AsyncCommand(() => LaunchAsync(forceIsolated: false), () => CanAct, ShowError);
-        LaunchIsolatedCommand = new AsyncCommand(() => LaunchAsync(forceIsolated: true), () => CanAct && SelectedEntry is { IsInSystem: true, IsInStore: true }, ShowError);
+        LaunchCommand = new AsyncCommand(() => LaunchAsync(LaunchMode.Default), () => CanAct, ShowError);
+        LaunchIsolatedCommand = new AsyncCommand(() => LaunchAsync(LaunchMode.Isolated), () => CanAct && CanLaunchIsolatedFromMenu, ShowError);
+        LaunchAsCurrentUserCommand = new AsyncCommand(() => LaunchAsync(LaunchMode.CurrentUser), () => CanAct && CanLaunchAsCurrentUserFromMenu, ShowError);
         CopyToSeparateUserCommand = new AsyncCommand(CopyToSeparateUserAsync, () => CanAct && SelectedEntry is { IsInSystem: true, IsInStore: false }, ShowError);
         DeleteCommand = new AsyncCommand(DeleteAsync, () => CanAct && SelectedEntry?.IsInStore == true, ShowError);
         UninstallFromSystemCommand = new AsyncCommand(UninstallFromSystemAsync, () => CanAct && SelectedEntry?.IsInSystem == true, ShowError);
@@ -159,6 +160,7 @@ public sealed class MainViewModel : ObservableObject
 
     public AsyncCommand LaunchCommand { get; }
     public AsyncCommand LaunchIsolatedCommand { get; }
+    public AsyncCommand LaunchAsCurrentUserCommand { get; }
     public AsyncCommand CopyToSeparateUserCommand { get; }
     public AsyncCommand DeleteCommand { get; }
     public AsyncCommand UninstallFromSystemCommand { get; }
@@ -180,6 +182,12 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>Set by the window: shows which certificate would be trusted and asks to go on.</summary>
     public Func<PinnedRootTrust, bool>? ConfirmTrustRussianRoot { get; set; }
+
+    /// <summary>
+    /// Set by the window: before a copy starts in the user's own profile, asks whether to clear the Pilot cache of the edition.
+    /// True clears, false keeps it, null cancels the start.
+    /// </summary>
+    public Func<VersionEntry, bool?>? AskClearCache { get; set; }
 
     /// <summary>Set by the window: asks whether to remove the data of the version too. Null means cancelled.</summary>
     public Func<VersionEntry, bool?>? ConfirmDelete { get; set; }
@@ -326,6 +334,7 @@ public sealed class MainViewModel : ObservableObject
         null => "",
         { IsInSystem: true, IsInStore: true } => "Установлена в системе. Есть и отдельная копия для запуска в своём профиле.",
         { IsInSystem: true } => "Установлена в системе. Запускается от вашей учётной записи, с вашими настройками.",
+        { IsInStore: true } when RunWithoutAdmin => "Скачана. Запускается в вашем профиле без прав администратора: настройки и кэш общие с другими версиями этой редакции.",
         { IsInStore: true } => "Скачана. Запускается в отдельном профиле, настройки не смешиваются с другими версиями.",
         { CanInstallFromFile: true } => "Не распакована. Установщик лежит на диске, при запуске он будет распакован, интернет не нужен.",
         { CanDownload: true } => "Не скачана. Загрузится при запуске.",
@@ -657,7 +666,7 @@ public sealed class MainViewModel : ObservableObject
     private void RefreshCommands()
     {
         Raise(nameof(CanAct));
-        foreach (var command in new[] { LaunchCommand, LaunchIsolatedCommand, CopyToSeparateUserCommand, DeleteCommand, UninstallFromSystemCommand, InstallToSystemCommand, RefreshCommand, AddFromFileCommand, DownloadForOfflineCommand, UpdateCommand })
+        foreach (var command in new[] { LaunchCommand, LaunchIsolatedCommand, LaunchAsCurrentUserCommand, CopyToSeparateUserCommand, DeleteCommand, UninstallFromSystemCommand, InstallToSystemCommand, RefreshCommand, AddFromFileCommand, DownloadForOfflineCommand, UpdateCommand })
             command.RaiseCanExecuteChanged();
         OpenFolderCommand.RaiseCanExecuteChanged();
         OpenDataCommand.RaiseCanExecuteChanged();
@@ -667,17 +676,61 @@ public sealed class MainViewModel : ObservableObject
         CancelCommand.RaiseCanExecuteChanged();
     }
 
-    private async Task LaunchAsync(bool forceIsolated)
+    private enum LaunchMode
+    {
+        /// <summary>The system version as is; a copy in a separate profile, or in the user's own one when the setting says so.</summary>
+        Default,
+        Isolated,
+        CurrentUser,
+    }
+
+    /// <summary>Copies start under the current user: no separate Windows user, no administrator rights.</summary>
+    public bool RunWithoutAdmin => _services().Settings.RunWithoutAdmin;
+
+    /// <summary>The main button starts the system version, or the copy in the user's profile: the menu offers the separate profile.</summary>
+    private bool CanLaunchIsolatedFromMenu => SelectedEntry switch
+    {
+        { IsInSystem: true, IsInStore: true } => true,
+        { IsInSystem: false } => RunWithoutAdmin,
+        _ => false,
+    };
+
+    /// <summary>A copy (or one to download) that the main button would start in a separate profile, or next to the system version.</summary>
+    private bool CanLaunchAsCurrentUserFromMenu => SelectedEntry switch
+    {
+        { IsInSystem: true, IsInStore: true } => true,
+        { IsInSystem: false } => !RunWithoutAdmin,
+        _ => false,
+    };
+
+    private async Task LaunchAsync(LaunchMode mode)
     {
         Error = null;
         var entry = SelectedEntry ?? throw new InvalidOperationException("No version selected.");
         var services = _services();
 
-        if (!forceIsolated && entry.System is { } system)
+        if (mode == LaunchMode.Default && entry.System is { } system)
         {
             Register(services.Launch.LaunchSystem(system));
             Status = $"Запущено: {entry.Edition.DisplayName} {entry.Version}";
             return;
+        }
+
+        var asCurrentUser = mode == LaunchMode.CurrentUser || (mode == LaunchMode.Default && RunWithoutAdmin);
+        var clearCache = false;
+        if (asCurrentUser)
+        {
+            // asked before a download: a cancel then costs nothing
+            if (services.Cache.Exists(entry.Edition))
+            {
+                if (AskClearCache?.Invoke(entry) is not { } answer)
+                {
+                    Status = "Запуск отменён.";
+                    return;
+                }
+
+                clearCache = answer;
+            }
         }
 
         if (entry.Stored is null)
@@ -692,6 +745,26 @@ public sealed class MainViewModel : ObservableObject
         }
 
         var stored = entry.Stored ?? throw new InvalidOperationException("The version was not stored.");
+        if (asCurrentUser)
+        {
+            await RunBusyAsync(async _ =>
+            {
+                if (clearCache)
+                {
+                    // only renamed here: Pilot starts with an empty cache at once, the old files are deleted below
+                    ShowProgress(new InstallProgress(InstallStage.Preparing, null), "Очистка кэша Pilot...");
+                    await Task.Run(() => services.Cache.MoveAside(entry.Edition));
+                    services.Log.Info($"Cleared the Pilot cache of {entry.Edition.DisplayName} before starting {entry.Version} as the current user.");
+                }
+
+                Register(services.Launch.LaunchAsCurrentUser(stored));
+            });
+            // also what an earlier clear left behind; errors are only logged
+            _ = services.Cache.DeleteMovedAsync(entry.Edition, services.Log);
+            Status = $"Запущено в вашем профиле: {entry.Edition.DisplayName} {entry.Version}" + (clearCache ? ", кэш очищен" : "");
+            return;
+        }
+
         await RunBusyAsync(async ct =>
         {
             ShowProgress(new InstallProgress(InstallStage.Preparing, null), "Подготовка профиля... Windows может попросить подтверждение.");

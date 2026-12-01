@@ -16,9 +16,17 @@ public partial class App : Application
     /// <summary>True once the user chose Exit (or nothing is running any more): closing the window really closes it.</summary>
     public static bool IsExiting { get; private set; }
 
+    /// <summary>
+    /// Only the theme for a dialog of a command line mode (<c>--launch</c>): no tray, no main window. WPF calls
+    /// <see cref="OnStartup"/> on the first dialog even when <see cref="Application.Run()"/> is never called.
+    /// </summary>
+    public bool DialogsOnly { get; init; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (DialogsOnly)
+            return;
         DispatcherUnhandledException += (_, args) =>
         {
             Services?.Log.Error("Unhandled exception", args.Exception);

@@ -27,6 +27,10 @@
             <TextBox x:Name="SetupBox" VerticalContentAlignment="Center" Height="32" />
             <Button Grid.Column="1" Content="Выбрать..." Margin="8,0,0,0" Height="32" Click="BrowseSetup_Click" />
         </Grid>
+        <TextBlock Text="Запуск без прав администратора" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,0" />
+        <CheckBox x:Name="RunWithoutAdminBox" Content="Запускать скачанные версии в моём профиле, без прав администратора" Margin="0,8,0,0" />
+        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Opacity="0.75"
+                   Text="Версия запускается от вашей учётной записи, отдельный пользователь Windows не создаётся. Настройки, логины и кэш при этом общие с установленной в системе версией этой редакции, поэтому перед запуском лаунчер спросит, очистить ли кэш. Расширения из блока «Расширения» в таком режиме не подключаются. Запуск в отдельном профиле остаётся в меню версии." />
         <TextBlock Text="Предварительные версии" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,0" />
         <CheckBox x:Name="PrereleaseBox" Content="Показывать предварительные версии" Margin="0,8,0,0" />
         <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Opacity="0.75"

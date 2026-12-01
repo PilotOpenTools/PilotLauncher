@@ -97,6 +97,17 @@ public sealed class LaunchService
         return Track(new RunningClient(process, system.Edition, system.Version, isolated: false));
     }
 
+    /// <summary>
+    /// Runs a stored version as the current user, without a separate account and so without administrator rights. The version
+    /// shares settings, logins and cache with the system version and the other versions of the edition started this way.
+    /// </summary>
+    public RunningClient LaunchAsCurrentUser(StoredVersion version)
+    {
+        _log.Info($"Launching {version.Edition.DisplayName} {version.Version} as the current user (no separate profile).");
+        var process = _starter.Start(version.ExePath, Path.GetDirectoryName(version.ExePath)!, null);
+        return Track(new RunningClient(process, version.Edition, version.Version, isolated: false));
+    }
+
     /// <summary>Runs a stored version under its own account, creating or repairing the account first (may ask for elevation).</summary>
     public async Task<RunningClient> LaunchIsolatedAsync(StoredVersion version, CancellationToken ct)
     {

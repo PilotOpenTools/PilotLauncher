@@ -2,6 +2,12 @@
 
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии по [SemVer](https://semver.org/lang/ru/).
 
+## [Не выпущено]
+
+### Добавлено
+
+- Расширение PilotIntelligentChat (чат с ИИ-агентом внутри клиента) в блоке «Расширения», сразу под PilotLookUp: ставится из последнего релиза `PilotOpenTools/PilotIntelligentChat` (архив `PilotIntelligentChat.zip`) так же, как PilotLookUp.
+
 ## [1.5.0] - 2026-12-01
 
 ### Изменено

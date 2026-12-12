@@ -10,6 +10,8 @@ public sealed record ExtensionSource(string Id, string DisplayName, string Repo,
     [
         new("pilotlookup", "PilotLookUp", "PilotOpenTools/PilotLookUp", "PilotLookUp.zip", "PilotLookUp",
             "Просмотр объектов Pilot для разработчиков и администраторов"),
+        new("pilotintelligentchat", "PilotIntelligentChat", "PilotOpenTools/PilotIntelligentChat", "PilotIntelligentChat.zip", "PilotIntelligentChat",
+            "Чат с ИИ-агентом внутри клиента: документы, задачи и отчёты"),
         new("dynamopilot", "DynamoPilot", "PilotOpenTools/DynamoPilot", "DynamoPilot.App.zip", "DynamoPilot.App",
             "Dynamo внутри Pilot: узлы для работы с объектами Pilot"),
     ];

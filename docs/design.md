@@ -16,7 +16,7 @@
 - Заметки о выпуске с <https://help.pilotems.com/ru/Content/RelNotes.htm> для выбранной версии и изменения между двумя версиями.
 - Режим «Предварительные версии» (в настройках): в списке появляются сборки из <https://pilot.ascon.ru/beta/> с пометкой «бета», заметки берутся с бета-страницы.
 - Избранные версии: кнопка-звезда рядом с выбором версии.
-- Расширения PilotLookUp и DynamoPilot для конкретной версии: установка, обновление, удаление, одна общая копия на все версии.
+- Расширения PilotLookUp, PilotIntelligentChat и DynamoPilot для конкретной версии: установка, обновление, удаление, одна общая копия на все версии.
 - Установка выбранной версии в систему с заменой текущей.
 - Поставка в виде установщика и портативной версии.
 - Проверка обновлений лаунчера при запуске (отключается в настройках) и обновление одной кнопкой.
@@ -93,7 +93,7 @@ WPF, .NET 10, тема Fluent по настройке Windows. Один само
 - Имена не угаданы, они прочитаны с установленного 26.13: `Ascon.Pilot.MyAdmin.exe`, `ProductName` и название в «Программах и компонентах» «Pilot-myAdmin», ключ `HKLM\SOFTWARE\ASCON\Pilot-myAdmin` с `InstallPath` и `Version`, данные в `%LOCALAPPDATA%\ASCON\Pilot-myAdmin` (там есть `Update`, как у клиентов, поэтому предупреждение про обновление в панели версии остаётся).
 - Внутри установщика два MSI (32 и 64 бита) с `ProductName` «Pilot-myAdmin» и `ALLUSERS=1`; действий с драйвером виртуального диска в них нет, поэтому диалог «Установить в систему» для myAdmin не говорит о драйвере. При установке MSI завершает `Ascon.Pilot.MyAdmin.exe` и `Ascon.Pilot.Updater.Service.exe`.
 - Заметки: строки «Pilot-myAdmin Desktop» и (выпуски 2024 года) «Pilot-myAdmin»; «Pilot-myAdmin Web» это другой продукт и пропускается.
-- Блока «Расширения» для myAdmin нет (`Edition.SupportsExtensions = false`): папки `Development` в его профиле нет, PilotLookUp и DynamoPilot рассчитаны на клиент Pilot. Не проверено, грузит ли myAdmin расширения вообще.
+- Блока «Расширения» для myAdmin нет (`Edition.SupportsExtensions = false`): папки `Development` в его профиле нет, PilotLookUp, PilotIntelligentChat и DynamoPilot рассчитаны на клиент Pilot. Не проверено, грузит ли myAdmin расширения вообще.
 
 ## Избранные версии
 
@@ -158,7 +158,7 @@ WPF, .NET 10, тема Fluent по настройке Windows. Один само
 
 ## Расширения
 
-Источник релизов: GitHub (`PilotOpenTools/PilotLookUp`, `PilotOpenTools/DynamoPilot`). Расширение ставится в `Development` конкретной версии.
+Источник релизов: GitHub (`PilotOpenTools/PilotLookUp`, `PilotOpenTools/PilotIntelligentChat`, `PilotOpenTools/DynamoPilot`). Расширение ставится в `Development` конкретной версии.
 
 - **Как Pilot находит расширения:** подпапки `%LOCALAPPDATA%\ASCON\<продукт>\Development\<имя>`, внутри файлы `*.ext2.dll` (загрузчик знает также `.ext.dll`, `.servext.dll`, `.webext.dll`, `extension.config.json`). Для `Pilot-ICE Enterprise` и `Pilot-BIM` это подтверждено; имена папок для ICE и ECM выведены по аналогии (`Edition.RegistryName`).
 - **Общая копия через junction.** Релиз распаковывается один раз в `<папка версий>\.extensions\<id>\<тег>\<папка>`, версии ссылаются на него junction-ом. Он создаётся без прав администратора. Проверено на живом клиенте Pilot-ICE Enterprise 26.11: расширение-проба, лежавшее за junction в `Development`, загрузилось, а путь загрузки в сборке шёл через `Development`. Оба расширения пишут только во временную папку и в `%LOCALAPPDATA%\DynamoPilot`, не рядом со своими файлами, поэтому общая папка только для чтения им подходит.

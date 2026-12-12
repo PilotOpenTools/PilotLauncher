@@ -16,7 +16,8 @@ namespace PilotLauncher.Core.Tests;
 public class ExtensionTests
 {
     private static readonly ExtensionSource Lookup = ExtensionSource.Defaults[0];
-    private static readonly ExtensionSource Dynamo = ExtensionSource.Defaults[1];
+    private static readonly ExtensionSource Chat = ExtensionSource.Defaults.First(s => s.Repo == "PilotOpenTools/PilotIntelligentChat");
+    private static readonly ExtensionSource Dynamo = ExtensionSource.Defaults.First(s => s.Repo == "PilotOpenTools/DynamoPilot");
     private static readonly Edition Enterprise = Editions.Get(EditionId.IceEnterprise);
 
     // --- helpers ----------------------------------------------------------------------------------------------------
@@ -239,6 +240,22 @@ public class ExtensionTests
         Assert.IsTrue(env.Extensions.IsInstalled(Lookup, "2.8.0.0"));
         Assert.AreEqual(0, Directory.EnumerateFileSystemEntries(env.Store.TempDir).Count(), "the zip and the work folder are deleted");
         Assert.IsFalse(Directory.Exists(env.Extensions.TagDir(Lookup.Id, "2.8.0.0") + ".partial"));
+    }
+
+    [TestMethod]
+    public async Task StoreUnpacksTheChatArchiveWithItsBridgeFolder()
+    {
+        // The chat release has a "v" tag and a flat archive: the module in the root, the bridge for external engines in a subfolder.
+        using var env = new Env();
+        env.Publish(Chat, "v0.1.0", Zip(("PilotIntelligentChat.ext2.dll", "dll"), ("LICENSE", "text"), ("bridge/nic-bridge.exe", "exe")));
+        var release = (await new GitHubReleaseClient(new HttpClient(env.GitHub), Path.Combine(env.Dir, "c")).GetLatestAsync(Chat, false, default)).Release;
+
+        await env.Extensions.EnsureInstalledAsync(Chat, release, new FileDownloader(new HttpClient(env.GitHub)), new DiskSpace(_ => long.MaxValue), env.Store.TempDir, null, default);
+
+        var content = env.Extensions.ContentDir(Chat, "v0.1.0");
+        Assert.IsTrue(File.Exists(Path.Combine(content, "PilotIntelligentChat.ext2.dll")));
+        Assert.IsTrue(File.Exists(Path.Combine(content, "bridge", "nic-bridge.exe")));
+        Assert.IsTrue(release.IsNewerThan("v0.0.9") && !release.IsNewerThan("0.1.0"), "the v prefix of the tag must not break the version comparison");
     }
 
     [TestMethod]
@@ -829,10 +846,11 @@ public class ExtensionTests
     }
 
     [TestMethod]
-    public void DefaultSourcesAreTheTwoRepositories()
+    public void DefaultSourcesAreTheRepositoriesWithTheChatRightAfterLookUp()
     {
-        CollectionAssert.AreEqual(new[] { "PilotOpenTools/PilotLookUp", "PilotOpenTools/DynamoPilot" }, ExtensionSource.Defaults.Select(s => s.Repo).ToArray());
-        CollectionAssert.AreEqual(new[] { "PilotLookUp", "DynamoPilot.App" }, ExtensionSource.Defaults.Select(s => s.FolderName).ToArray());
+        CollectionAssert.AreEqual(new[] { "PilotOpenTools/PilotLookUp", "PilotOpenTools/PilotIntelligentChat", "PilotOpenTools/DynamoPilot" }, ExtensionSource.Defaults.Select(s => s.Repo).ToArray());
+        CollectionAssert.AreEqual(new[] { "PilotLookUp", "PilotIntelligentChat", "DynamoPilot.App" }, ExtensionSource.Defaults.Select(s => s.FolderName).ToArray());
+        Assert.AreEqual("PilotIntelligentChat.zip", Chat.AssetName);
         Assert.AreEqual(ExtensionSource.Defaults.Count, ExtensionSource.Defaults.Select(s => s.Id).Distinct().Count());
     }
 }
